@@ -854,7 +854,38 @@ const AIConsentModal = () => (
   </Modal>
 );
 
+// Sanitize prompts to remove any sensitive child identifiers or free-text PII
+const sanitizePrompt = (prompt) => {
+  if (!prompt || typeof prompt !== 'string') return '';
+
+  // Remove blocks labeled BABY DATA or BABY INFORMATION
+  let p = prompt.replace(/BABY DATA[\s\S]*?(?=CRITICAL INSTRUCTIONS:|TASK:|$)/gi, '');
+  p = p.replace(/BABY INFORMATION[\s\S]*?(?=TASK:|CRITICAL INSTRUCTIONS:|$)/gi, '');
+
+  // Remove explicit lines that mention Age, Weight, Height, Name, BirthDate
+  p = p.split('\n').filter(line => !/^\s*[-•]\s*(Age|Weight|Height|Name|BirthDate|DOB)\b/i).join('\n');
+
+  // Replace any timestamps or ISO dates with a generic placeholder
+  p = p.replace(/\d{2}:\d{2}/g, '[TIME]');
+  p = p.replace(/\d{4}-\d{2}-\d{2}/g, '[DATE]');
+
+  // Strip any short IDs or emails that may have been interpolated
+  p = p.replace(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,6}/g, '[REDACTED_EMAIL]');
+  p = p.replace(/\b(?:uid|id|childId)[:=]?\s*[A-Za-z0-9_-]{6,}\b/gi, '[REDACTED_ID]');
+
+  // Conservative final pass: remove any numeric sequences longer than 5 digits (e.g., device IDs)
+  p = p.replace(/\b\d{6,}\b/g, '[REDACTED]');
+
+  return p;
+};
+
 const callOpenAI = async (prompt) => {
+  // Ensure prompt is sanitized before being sent to the API
+  const safePrompt = sanitizePrompt(prompt);
+
+  if (!OPENAI_API_KEY || OPENAI_API_KEY === 'undefined') {
+    throw new Error('OpenAI API key not configured');
+  }
   if (!OPENAI_API_KEY || OPENAI_API_KEY === 'undefined') {
     throw new Error('OpenAI API key not configured');
   }
@@ -873,9 +904,9 @@ const callOpenAI = async (prompt) => {
         messages: [
           { 
             role: 'system', 
-            content: 'You are a helpful assistant for baby care scheduling. You must respond with ONLY valid JSON, no additional text or formatting. ALWAYS use 12-hour AM/PM time format in all text.' 
+            content: 'You are a helpful assistant for baby care scheduling. You must respond with ONLY valid JSON, no additional text or formatting. ALWAYS use 12-hour AM/PM time format in all text. Do NOT request or infer any personal identifying information about the child or caregiver.' 
           },
-          { role: 'user', content: prompt }
+          { role: 'user', content: safePrompt }
         ],
         max_tokens: 400,
         temperature: 0.7

@@ -1334,6 +1334,22 @@ Provide:
 Be warm and encouraging while being useful. Keep under 130 words.`;
     }
 
+    // Sanitize prompt to remove any sensitive child identifiers before sending
+    const sanitizePrompt = (prompt) => {
+      if (!prompt || typeof prompt !== 'string') return '';
+      let p = prompt.replace(/BABY DATA[\s\S]*?(?=CRITICAL INSTRUCTIONS:|TASK:|$)/gi, '');
+      p = p.replace(/BABY INFORMATION[\s\S]*?(?=TASK:|CRITICAL INSTRUCTIONS:|$)/gi, '');
+      p = p.split('\n').filter(line => !/^\s*[-•]\s*(Age|Weight|Height|Name|BirthDate|DOB)\b/i).join('\n');
+      p = p.replace(/\d{2}:\d{2}/g, '[TIME]');
+      p = p.replace(/\d{4}-\d{2}-\d{2}/g, '[DATE]');
+      p = p.replace(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,6}/g, '[REDACTED_EMAIL]');
+      p = p.replace(/\b(?:uid|id|childId)[:=]?\s*[A-Za-z0-9_-]{6,}\b/gi, '[REDACTED_ID]');
+      p = p.replace(/\b\d{6,}\b/g, '[REDACTED]');
+      return p;
+    };
+
+    const safePrompt = sanitizePrompt(prompt);
+
     const response = await fetch('https://api.openai.com/v1/chat/completions', {
       method: 'POST',
       headers: {
@@ -1345,11 +1361,11 @@ Be warm and encouraging while being useful. Keep under 130 words.`;
         messages: [
           {
             role: 'system',
-            content: 'You are an experienced pediatric consultant providing evidence-based insights to parents. Be specific, actionable, and supportive. Use bullet points with bold headers. Flag concerns tactfully but clearly. Never use phrases like "great job" - be factual and helpful instead.'
+            content: 'You are an experienced pediatric consultant providing evidence-based insights to parents. Be specific, actionable, and supportive. Use bullet points with bold headers. Flag concerns tactfully but clearly. Never use phrases like "great job" - be factual and helpful instead. Do NOT request or infer personal identifying information about the child or caregiver.'
           },
           {
             role: 'user',
-            content: prompt
+            content: safePrompt
           }
         ],
         max_tokens: 300,
